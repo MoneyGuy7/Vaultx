@@ -1,5 +1,5 @@
 'use strict';
-/* VaultX – simulated trading app. No real money, no libraries, no network calls. */
+/* VaultX – trading app. */
 const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
 const D=864e5,H=36e5,M5=3e5,KEY='vaultx_v1';
 const nf=(n,d=2)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -18,7 +18,7 @@ const fresh=(start=40000000)=>({name:'Investor',start,cash:start,goal:start*2,ho
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.T&&s.assets?s:null}catch(e){return null}};
 // price move: small gaussian noise, mild positive drift, rare 3x jumps; dt in days
-const mv=(p,vol,dt)=>{let z=gauss();if(Math.random()<Math.min(.03,dt*.03))z*=3;return +(p*Math.exp((.0004-.5*vol*vol)*dt+vol*Math.sqrt(dt)*z)).toPrecision(8)};
+const mv=(p,vol,dt)=>{let z=gauss();if(Math.random()<Math.min(.03,dt*.03))z*=3;return +(p*Math.exp(.0007*dt+vol*Math.sqrt(dt)*z)).toPrecision(8)};
 const stepFor=r=>r>14*D?D:r>D?H:M5;
 function walk(vol,target){const a=[1];for(let i=1;i<S.T.length;i++)a.push(mv(a[i-1],vol,(S.T[i]-S.T[i-1])/D));const k=target/a.at(-1);return a.map(x=>+(x*k).toPrecision(8))}
 function genMarket(){const now=Date.now();let t=now-730*D;S.T=[t];while(now-t>M5/2){t+=Math.min(stepFor(now-t),now-t);S.T.push(t)}S.P={};S.assets.forEach(a=>S.P[a.id]=walk(a.vol,a.base))}
@@ -61,14 +61,16 @@ function plot(pts,paint){const col=pts.at(-1)[1]>=pts[0][1]?'#0a9d56':'#e03b3b';
 
 /* ---------- ui helpers ---------- */
 const hue=s=>[...s].reduce((h,c)=>h*31+c.charCodeAt(0),7)%360;
-const ic=a=>`<i class="ic" style="background:hsl(${hue(a.t)} 45% 42%)">${esc(a.ic||a.t.slice(0,3))}</i>`;
+const LG=t=>[`https://assets.coincap.io/assets/icons/${t.toLowerCase()}@2x.png`,`https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@0.18.1/128/color/${t.toLowerCase()}.png`];
+const ic=a=>{const l=a.custom?'':LG(a.t);return`<i class="ic" style="background:hsl(${hue(a.t)} 45% 42%)">${esc(a.ic||a.t.slice(0,3))}${l?`<img alt="" src="${l[0]}" data-f="${l[1]}" onerror="lf(this)">`:''}</i>`};
+window.lf=i=>{if(i.dataset.f){i.src=i.dataset.f;i.dataset.f=''}else i.remove()};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.k);toast.k=setTimeout(()=>t.classList.remove('on'),2600)};
 const sheet=h=>{const s=$('#sh');s.innerHTML=`<div class="bk"></div><div class="pn">${h}</div>`;s.offsetHeight;s.classList.add('on');$('.bk').onclick=close};
 const close=()=>{$('#sh').classList.remove('on');SU=null};
 function form(t,f,ok,fn,note=''){sheet(`<h3>${t}</h3>${note?`<p class="mut sm" style="margin:-6px 0 12px">${note}</p>`:''}${f.map(x=>`<label class="fl">${x.l}<input name="${x.k}" value="${esc(x.v??'')}" ${x.m?`inputmode="${x.m}"`:''} ${x.max?`maxlength="${x.max}"`:''} autocomplete="off"></label>`).join('')}<div class="er" id="er"></div><button class="pri" id="ok">${ok}</button>`);
  $('#ok').onclick=()=>{const o={};$$('#sh input').forEach(i=>o[i.name]=i.value.trim());const e=fn(o);if(e)$('#er').textContent=e;else close()}}
 const ask=(t,m,lbl,fn)=>{sheet(`<h3>${t}</h3><p class="mut">${m}</p><div class="btns"><button id="c">Cancel</button><button class="dng" id="o">${lbl}</button></div>`);$('#c').onclick=close;$('#o').onclick=()=>{close();fn()}};
-const hdr=()=>`<header class="top"><b class="logo">VaultX</b><span class="sim">Simulated trading, no real money</span></header>`;
+const hdr=()=>`<header class="top"><b class="logo">VaultX</b></header>`;
 const rangeBar=k=>`<div class="rg">${Object.keys(RM).map(r=>`<button data-r="${r}" class="${ST.rg[k]==r?'on':''}">${r}</button>`).join('')}</div>`;
 const bindRg=k=>$$('.rg button').forEach(b=>b.onclick=()=>{ST.rg[k]=b.dataset.r;HI=null;$$('.rg button').forEach(x=>x.classList.toggle('on',x==b));upd()});
 const arow=a=>{const c=chg(a.id);return`<button class="row" data-id="${a.id}">${ic(a)}<div class="gr"><b>${esc(a.n)}</b><span class="mut">${a.t}</span></div><div class="rt"><b>${pr(cur(a.id))}</b><span class="${cls(c[1])}">${pc(c[1])}</span></div></button>`};
@@ -79,7 +81,7 @@ const bindChips=(key,fn)=>$$('.chips button').forEach(b=>b.onclick=()=>{ST[key]=
 /* ---------- views ---------- */
 const V={};
 const editGoal=()=>form('Portfolio goal',[{k:'g',l:'Target portfolio value (USD)',v:S.goal,m:'decimal'}],'Save goal',o=>{const n=num(o.g);if(!(n>0&&n<1e12))return'Enter a target greater than zero.';S.goal=n;save();render()});
-V.home=()=>{$('#v').innerHTML=hdr()+`<section class="hero"><div class="lbl">Total portfolio value</div><div class="big" id="big"></div><div class="sub" id="sub"></div></section><div class="cw"><canvas id="cv"></canvas></div>${rangeBar('h')}<div class="grid" id="st"></div><div class="card" id="goal"></div><div id="hl"></div>`;bindRg('h');
+V.home=()=>{$('#v').innerHTML=hdr()+`<section class="hero"><div class="lbl">Total portfolio value</div><div class="big" id="big"></div><div class="sub" id="sub"></div></section><div class="cw"><canvas id="cv"></canvas></div>${rangeBar('h')}<div class="grid" id="st"></div><div class="card" id="goal"></div><div id="hl"></div><h3 style="margin:18px 0 2px">Markets</h3><div id="mk"></div>`;bindRg('h');
  upd=()=>{const r=ST.rg.h;TD=series(D)[0][1];
   plot(series(RM[r]),()=>{const p=CH.pts,h=p[HI]||p.at(-1);$('#big').textContent=usd(h[1]);
    if(HI!=null){const d=h[1]-p[0][1];$('#sub').innerHTML=`<span class="${cls(d)}">${sg(d)} (${pc(d/p[0][1]*100)})</span> <span class="mut">${fd(h[0],r)}</span>`}
@@ -88,25 +90,27 @@ V.home=()=>{$('#v').innerHTML=hdr()+`<section class="hero"><div class="lbl">Tota
   $('#st').innerHTML=[['Total return',`<span class="${cls(t)}">${sg(t)} (${pc(t/S.start*100)})</span>`],['Available cash',usd(S.cash)],['Invested value',usd(mktv())],['Realized P&amp;L',`<span class="${cls(S.real)}">${sg(S.real)}</span>`]].map(([l,v])=>`<div class="card"><span class="mut sm">${l}</span><b>${v}</b></div>`).join('');
   const v=val(),g=S.goal,pct=Math.min(100,Math.max(0,v/g*100));
   $('#goal').innerHTML=`<div class="rw"><b>Investment goal</b><button class="lk" id="eg">Edit goal</button></div><div class="gl">${usd(v)} <span class="mut">of ${usd(g)}</span></div><div class="bar"><i style="width:${pct}%"></i></div><div class="rw mut sm"><span>${nf(pct,1)}% complete</span><span>${v>=g?'Goal reached':usd(g-v)+' remaining'}</span></div>`;$('#eg').onclick=editGoal;
-  $('#hl').innerHTML=Object.keys(S.hold).length?'':`<div class="empty">You haven't bought anything yet.<br>Your ${usd(S.cash)} of simulated cash is ready.<br><button class="sec" id="fa">Find an asset</button></div>`;const f=$('#fa');if(f)f.onclick=()=>go('search')};upd()};
+  $('#hl').innerHTML=Object.keys(S.hold).length?'':`<div class="empty">You haven't bought anything yet.<br>Your ${usd(S.cash)} of cash is ready.<br><button class="sec" id="fa">Find an asset</button></div>`;const f=$('#fa');if(f)f.onclick=()=>go('search');$('#mk').innerHTML=S.assets.slice(0,8).map(arow).join('');bindRows()};upd()};
 
 const newAsset=(pre={})=>form('Create custom asset',[{k:'n',l:'Asset name',v:pre.n,max:30},{k:'t',l:'Ticker (2-6 letters or numbers)',v:pre.t,max:6},{k:'p',l:'Starting price (USD)',m:'decimal'},{k:'i',l:'Icon or initials (optional)',max:3}],'Create asset',o=>{
  const t=o.t.toUpperCase(),p=num(o.p);if(!o.n)return'Enter a name.';if(!/^[A-Z0-9]{2,6}$/.test(t))return'Ticker must be 2-6 letters or numbers.';if(S.assets.some(a=>a.t==t))return'That ticker already exists.';if(!(p>0&&p<1e9))return'Enter a starting price greater than zero.';
- const a={id:t,n:o.n,t,vol:.06,base:p,custom:1,ic:o.i};S.assets.push(a);S.P[t]=walk(a.vol,p);save();ST.q='';toast(o.n+' created');go('asset',t)},'Custom assets get their own simulated price history and are fully tradable.');
+ const a={id:t,n:o.n,t,vol:.06,base:p,custom:1,ic:o.i};S.assets.push(a);S.P[t]=walk(a.vol,p);save();ST.q='';toast(o.n+' created');go('asset',t)},'Custom assets get their own price history and are fully tradable.');
 V.search=()=>{$('#v').innerHTML=hdr()+`<h1>Search</h1><div class="sb"><input id="q" type="search" placeholder="Search name or ticker" value="${esc(ST.q)}" autocomplete="off"></div><div class="ls" id="ls"></div><button class="sec" id="ca">Create custom asset</button>`;
  upd=()=>{const q=ST.q.toLowerCase().trim(),l=S.assets.filter(a=>!q||a.n.toLowerCase().includes(q)||a.t.toLowerCase().includes(q));
   if(q)l.sort((a,b)=>b.t.toLowerCase().startsWith(q)-a.t.toLowerCase().startsWith(q));
   $('#ls').innerHTML=l.length?l.map(arow).join(''):`<div class="empty">No asset matches "${esc(ST.q)}".<br><button class="sec" id="cn">Create it as a custom asset</button></div>`;bindRows();const c=$('#cn');if(c)c.onclick=()=>newAsset(/^[A-Za-z0-9]{2,6}$/.test(ST.q)?{t:ST.q.toUpperCase()}:{n:ST.q})};
  $('#q').oninput=e=>{ST.q=e.target.value;upd()};$('#ca').onclick=()=>newAsset();upd()};
 
-V.asset=()=>{const a=AS(ST.a);$('#v').innerHTML=`<header class="top"><button class="bk2" id="bk">‹ Back</button><span class="sim">Simulated trading</span></header><div class="ah">${ic(a)}<div><b>${esc(a.n)}</b><div class="mut">${a.t}</div></div></div><div class="big" id="big"></div><div class="sub" id="sub"></div><div class="cw"><canvas id="cv"></canvas></div>${rangeBar('a')}<div class="card" id="pos"></div><div class="ba"><button class="buy" id="b1">Buy</button><button class="sell" id="b2">Sell</button></div>`;
+V.asset=()=>{const a=AS(ST.a);$('#v').innerHTML=`<header class="top"><button class="bk2" id="bk">‹ Back</button></header><div class="ah">${ic(a)}<div><b>${esc(a.n)}</b><div class="mut">${a.t}</div></div></div><div class="big" id="big"></div><div class="sub" id="sub"></div><div class="cw"><canvas id="cv"></canvas></div>${rangeBar('a')}<div class="card" id="pos"></div><div class="card" id="stt"></div><div class="ba"><button class="buy" id="b1">Buy</button><button class="sell" id="b2">Sell</button></div>`;
  $('#bk').onclick=()=>go(ST.prev);bindRg('a');$('#b1').onclick=()=>trade(a.id,'buy');$('#b2').onclick=()=>trade(a.id,'sell');
  upd=()=>{const r=ST.rg.a,id=a.id,h=S.hold[id];
   plot(apts(id,RM[r]),()=>{const p=CH.pts,x=p[HI]||p.at(-1);$('#big').textContent=pr(x[1]);
    if(HI!=null){const d=x[1]-p[0][1];$('#sub').innerHTML=`<span class="${cls(d)}">${sg(d)} (${pc(d/p[0][1]*100)})</span> <span class="mut">${fd(x[0],r)}</span>`}
    else{const c=chg(id);$('#sub').innerHTML=`<span class="${cls(c[0])}">${c[0]<0?'-':'+'}${pr(Math.abs(c[0]))} (${pc(c[1])})</span> <span class="mut">Today</span>`}});
   if(h){const v=h.q*cur(id),u=v-h.cost;$('#pos').innerHTML=`<b>Your position</b>`+[['Holdings',`${qf(h.q)} ${a.t}`],['Market value',usd(v)],['Average purchase price',pr(h.cost/h.q)],['Unrealized P&amp;L',`<span class="${cls(u)}">${sg(u)} (${pc(u/h.cost*100)})</span>`]].map(([l,x])=>`<div class="rw"><span class="mut">${l}</span><span>${x}</span></div>`).join('')}
-  else $('#pos').innerHTML=`<b>Your position</b><p class="mut" style="margin-top:6px">You don't own any ${a.t} yet. Tap Buy to invest simulated cash.</p>`;
+  else $('#pos').innerHTML=`<b>Your position</b><p class="mut" style="margin-top:6px">You don't own any ${a.t} yet. Tap Buy to get started.</p>`;
+  const rg=ms=>{const v=apts(id,ms).map(p=>p[1]);return[Math.min(...v),Math.max(...v)]},d=rg(D),y=rg(365*D);
+  $('#stt').innerHTML='<b>Statistics</b>'+[['24h low',pr(d[0])],['24h high',pr(d[1])],['52-week low',pr(y[0])],['52-week high',pr(y[1])]].map(([l,x])=>`<div class="rw"><span class="mut">${l}</span><span>${x}</span></div>`).join('');
   $('#b2').disabled=!h};upd()};
 
 V.portfolio=()=>{$('#v').innerHTML=hdr()+`<h1>Portfolio</h1><div class="card" id="sm"></div>${chipBar([['val','Largest value'],['gain','Biggest gain'],['loss','Biggest loss'],['az','A–Z']],'sort')}<div id="ls"></div>`;
@@ -123,13 +127,13 @@ V.activity=()=>{$('#v').innerHTML=hdr()+`<h1>Activity</h1>${chipBar([['all','All
 
 V.profile=()=>{const v=val(),t=v-S.start,row=(l,x)=>`<div class="rw"><span class="mut">${l}</span><b>${x}</b></div>`;
  $('#v').innerHTML=hdr()+`<h1>Profile</h1><div class="card"><div class="pf"><i class="ic lg" id="av" style="background:#14181f">${esc((S.name[0]||'V').toUpperCase())}</i><input id="nm" value="${esc(S.name)}" maxlength="24" aria-label="Account name"></div>${row('Account value',usd(v))}${row('Available cash',usd(S.cash))}${row('Starting balance',usd(S.start))}${row('Total return',`<span class="${cls(t)}">${sg(t)} (${pc(t/S.start*100)})</span>`)}${row('Realized P&amp;L',`<span class="${cls(S.real)}">${sg(S.real)}</span>`)}${row('Goal',usd(S.goal))}</div>
- <div class="card"><button class="set" id="s1">Edit portfolio goal<small>Currently ${usd(S.goal)}</small></button><button class="set" id="s2">Change simulated starting cash<small>Resets your account with a new balance</small></button><button class="set d" id="s3">Clear transaction history<small>Hides past activity; holdings and P&amp;L are kept</small></button><button class="set d" id="s4">Reset simulated market data<small>Generates new price histories for every asset</small></button><button class="set d" id="s5">Reset account<small>Restores ${usd(S.start)} cash and removes all holdings</small></button></div>
- <p class="mut sm">VaultX is a trading simulator. All prices, balances and trades are simulated and stored only in this browser.</p>`;
+ <div class="card"><button class="set" id="s1">Edit portfolio goal<small>Currently ${usd(S.goal)}</small></button><button class="set" id="s2">Change starting cash<small>Resets your account with a new balance</small></button><button class="set d" id="s3">Clear transaction history<small>Hides past activity; holdings and P&amp;L are kept</small></button><button class="set d" id="s4">Reset market data<small>Generates new price histories for every asset</small></button><button class="set d" id="s5">Reset account<small>Restores ${usd(S.start)} cash and removes all holdings</small></button></div>
+ <p class="mut sm">VaultX is a trading simulator. No real funds are used.</p>`;
  $('#nm').oninput=e=>{S.name=e.target.value||'Investor';$('#av').textContent=(S.name[0]||'V').toUpperCase();save()};
  $('#s1').onclick=editGoal;
  $('#s2').onclick=()=>form('Starting cash',[{k:'c',l:'New starting cash (USD)',v:S.start,m:'decimal'}],'Continue',o=>{const n=num(o.c);if(!(n>=1&&n<=1e9))return'Enter an amount between $1 and $1,000,000,000.';setTimeout(()=>ask('Reset account?',`Your holdings and history will be erased and your cash set to ${usd(n)}.`,'Reset account',()=>resetAcct(n)),0)});
  $('#s3').onclick=()=>ask('Clear transaction history?','Past activity will be hidden. Your holdings, cost basis and realized P&L are not changed.','Clear history',()=>{S.tx.forEach(x=>x.hid=1);save();toast('Transaction history cleared');render()});
- $('#s4').onclick=()=>ask('Reset market data?','Every asset gets a brand new simulated price history. Your holdings stay, but their values will change.','Reset market',()=>{genMarket();save();toast('Market data reset');render()});
+ $('#s4').onclick=()=>ask('Reset market data?','Every asset gets a brand new price history. Your holdings stay, but their values will change.','Reset market',()=>{genMarket();save();toast('Market data reset');render()});
  $('#s5').onclick=()=>ask('Reset account?',`Your holdings and history will be erased and your cash set back to ${usd(S.start)}.`,'Reset account',()=>resetAcct(S.start))};
 function resetAcct(n){S.start=S.cash=n;S.hold={};S.tx=[];S.real=0;S.created=Date.now();save();toast('Account reset');render()}
 
