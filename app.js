@@ -1,5 +1,5 @@
 'use strict';
-/* VaultX – simulated paper-trading app. No real money, no network calls except the Chart.js CDN. */
+/* VaultX – simulated trading app. No real money, no libraries, no network calls. */
 const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
 const D=864e5,H=36e5,M5=3e5,KEY='vaultx_v1';
 const nf=(n,d=2)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -14,7 +14,7 @@ const BASE=[['Bitcoin','BTC',97000,.028],['Ethereum','ETH',3400,.035],['Solana',
 /* ---------- state & market engine ---------- */
 let S,CH=null,HI=null,upd=null,SU=null,TD=0;
 const ST={v:'home',a:null,prev:'home',rg:{h:'1D',a:'1D'},sort:'val',filt:'all',q:''};
-const fresh=(start=10000)=>({name:'Investor',start,cash:start,goal:20000,hold:{},tx:[],real:0,created:Date.now(),T:[],P:{},assets:BASE.map(b=>({id:b[1],n:b[0],t:b[1],vol:b[3],base:b[2]}))});
+const fresh=(start=40000000)=>({name:'Investor',start,cash:start,goal:start*2,hold:{},tx:[],real:0,created:Date.now(),T:[],P:{},assets:BASE.map(b=>({id:b[1],n:b[0],t:b[1],vol:b[3],base:b[2]}))});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const load=()=>{try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.T&&s.assets?s:null}catch(e){return null}};
 // price move: small gaussian noise, mild positive drift, rare 3x jumps; dt in days
@@ -38,17 +38,26 @@ const apts=(id,ms)=>{const i0=ms?ix(Date.now()-ms):0;return S.T.slice(i0).map((t
 const fd=(t,r)=>new Date(t).toLocaleString('en-US',r=='1D'||r=='1W'?{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}:{month:'short',day:'numeric',year:'numeric'});
 
 /* ---------- charts ---------- */
-const cross={id:'x',afterDatasetsDraw(c){const i=c.act??c.pts.length-1,m=c.getDatasetMeta(0).data[i];if(!m)return;const x=c.ctx;x.save();
- if(c.act!=null){x.strokeStyle='#9aa1ab';x.beginPath();x.moveTo(m.x,c.chartArea.top);x.lineTo(m.x,c.chartArea.bottom);x.stroke()}
- x.fillStyle=c.data.datasets[0].borderColor;x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();x.arc(m.x,m.y,5,0,7);x.fill();x.stroke();x.restore()}};
-function plot(pts,paint){if(typeof Chart=='undefined'){if(!CH){const w=$('.cw');if(w)w.innerHTML='<div class="empty">The chart library could not load. Check your connection or turn off your ad blocker, then reload.</div>'}CH={pts,paint,destroy(){}};paint();return}
- const up=pts.at(-1)[1]>=pts[0][1],col=up?'#0a9d56':'#e03b3b';
- if(!CH){const cv=$('#cv'),ch=CH=new Chart(cv,{type:'line',plugins:[cross],data:{labels:[],datasets:[{data:[],borderWidth:2,pointRadius:0,tension:.25,fill:true,
-  backgroundColor:c=>{const a=c.chart.chartArea,k=c.chart.data.datasets[0].borderColor;if(!a)return k+'20';const g=c.chart.ctx.createLinearGradient(0,a.top,0,a.bottom);g.addColorStop(0,k+'38');g.addColorStop(1,k+'00');return g}}]},
-  options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},layout:{padding:{right:8,top:10}},plugins:{legend:{display:false},tooltip:{enabled:false}},scales:{x:{display:false},y:{display:false,grace:'8%'}},
-  events:['mousemove','mouseout','touchstart','touchmove','touchend'],onHover:(e,a)=>{ch.act=a.length?a[0].index:null;HI=ch.act;ch.paint();ch.draw()}}});
-  const rs=()=>{ch.act=null;HI=null;ch.paint();ch.draw()};['mouseleave','touchend','touchcancel'].forEach(ev=>cv.addEventListener(ev,rs))}
- CH.pts=pts;CH.paint=paint;const d=CH.data;d.labels=pts.map(p=>p[0]);d.datasets[0].data=pts.map(p=>p[1]);d.datasets[0].borderColor=col;CH.act=HI=HI!=null&&HI<pts.length?HI:null;CH.update('none');paint()}
+function drawChart(){const{cv,c,pts,col}=CH,dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h||!pts.length)return;
+ if(cv.width!=Math.round(w*dpr)||cv.height!=Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+ c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+ let mn=Infinity,mx=-Infinity;for(const p of pts){if(p[1]<mn)mn=p[1];if(p[1]>mx)mx=p[1]}
+ const pad=(mx-mn)*.1||Math.abs(mx)*.01||1;mn-=pad;mx+=pad;const n=pts.length,X=i=>8+i/(n-1||1)*(w-16),Y=v=>12+(1-(v-mn)/(mx-mn))*(h-24);
+ const ln=new Path2D();ln.moveTo(X(0),Y(pts[0][1]));
+ for(let i=1;i<n;i++){const x0=X(i-1),y0=Y(pts[i-1][1]);ln.quadraticCurveTo(x0,y0,(x0+X(i))/2,(y0+Y(pts[i][1]))/2)}ln.lineTo(X(n-1),Y(pts[n-1][1]));
+ const fl=new Path2D(ln);fl.lineTo(X(n-1),h);fl.lineTo(X(0),h);fl.closePath();
+ const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,col+'40');g.addColorStop(1,col+'00');c.fillStyle=g;c.fill(fl);
+ c.lineWidth=2;c.lineJoin='round';c.strokeStyle=col;c.stroke(ln);
+ const i=CH.act==null?n-1:CH.act,x=X(i),y=Y(pts[i][1]);
+ if(CH.act!=null){c.strokeStyle='#9aa1ab';c.lineWidth=1;c.beginPath();c.moveTo(x,6);c.lineTo(x,h-6);c.stroke()}
+ c.fillStyle=col;c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(x,y,5,0,6.2832);c.fill();c.stroke()}
+function plot(pts,paint){const col=pts.at(-1)[1]>=pts[0][1]?'#0a9d56':'#e03b3b';
+ if(!CH){const cv=$('#cv');CH={cv,c:cv.getContext('2d'),act:null,rs:()=>drawChart(),destroy(){removeEventListener('resize',CH.rs)}};
+  const at=e=>{const r=cv.getBoundingClientRect(),t=e.touches&&e.touches[0]||e;CH.act=Math.max(0,Math.min(CH.pts.length-1,Math.round((t.clientX-r.left-8)/(r.width-16)*(CH.pts.length-1))));HI=CH.act;CH.paint();drawChart()};
+  const off=()=>{CH.act=HI=null;CH.paint();drawChart()};
+  cv.addEventListener('mousemove',at);cv.addEventListener('touchstart',at,{passive:true});cv.addEventListener('touchmove',at,{passive:true});
+  ['mouseleave','touchend','touchcancel'].forEach(ev=>cv.addEventListener(ev,off));addEventListener('resize',CH.rs)}
+ CH.pts=pts;CH.paint=paint;CH.col=col;CH.act=HI=HI!=null&&HI<pts.length?HI:null;drawChart();paint()}
 
 /* ---------- ui helpers ---------- */
 const hue=s=>[...s].reduce((h,c)=>h*31+c.charCodeAt(0),7)%360;
@@ -115,7 +124,7 @@ V.activity=()=>{$('#v').innerHTML=hdr()+`<h1>Activity</h1>${chipBar([['all','All
 V.profile=()=>{const v=val(),t=v-S.start,row=(l,x)=>`<div class="rw"><span class="mut">${l}</span><b>${x}</b></div>`;
  $('#v').innerHTML=hdr()+`<h1>Profile</h1><div class="card"><div class="pf"><i class="ic lg" id="av" style="background:#14181f">${esc((S.name[0]||'V').toUpperCase())}</i><input id="nm" value="${esc(S.name)}" maxlength="24" aria-label="Account name"></div>${row('Account value',usd(v))}${row('Available cash',usd(S.cash))}${row('Starting balance',usd(S.start))}${row('Total return',`<span class="${cls(t)}">${sg(t)} (${pc(t/S.start*100)})</span>`)}${row('Realized P&amp;L',`<span class="${cls(S.real)}">${sg(S.real)}</span>`)}${row('Goal',usd(S.goal))}</div>
  <div class="card"><button class="set" id="s1">Edit portfolio goal<small>Currently ${usd(S.goal)}</small></button><button class="set" id="s2">Change simulated starting cash<small>Resets your account with a new balance</small></button><button class="set d" id="s3">Clear transaction history<small>Hides past activity; holdings and P&amp;L are kept</small></button><button class="set d" id="s4">Reset simulated market data<small>Generates new price histories for every asset</small></button><button class="set d" id="s5">Reset account<small>Restores ${usd(S.start)} cash and removes all holdings</small></button></div>
- <p class="mut sm">VaultX is a paper-trading simulator. All prices, balances and trades are simulated and stored only in this browser.</p>`;
+ <p class="mut sm">VaultX is a trading simulator. All prices, balances and trades are simulated and stored only in this browser.</p>`;
  $('#nm').oninput=e=>{S.name=e.target.value||'Investor';$('#av').textContent=(S.name[0]||'V').toUpperCase();save()};
  $('#s1').onclick=editGoal;
  $('#s2').onclick=()=>form('Starting cash',[{k:'c',l:'New starting cash (USD)',v:S.start,m:'decimal'}],'Continue',o=>{const n=num(o.c);if(!(n>=1&&n<=1e9))return'Enter an amount between $1 and $1,000,000,000.';setTimeout(()=>ask('Reset account?',`Your holdings and history will be erased and your cash set to ${usd(n)}.`,'Reset account',()=>resetAcct(n)),0)});
@@ -127,7 +136,7 @@ function resetAcct(n){S.start=S.cash=n;S.hold={};S.tx=[];S.real=0;S.created=Date
 /* ---------- trading ---------- */
 function trade(id,side){const a=AS(id),h0=S.hold[id];if(side=='sell'&&!h0)return;let m='usd',all=false;const buy=side=='buy';
  sheet(`<div class="th"><h3>${buy?'Buy':'Sell'} ${esc(a.n)}</h3><span class="mut" id="tp"></span></div>${buy?'':`<div class="seg"><button data-m="usd" class="on">Dollars</button><button data-m="qty">${a.t}</button></div>`}<div class="amt"><span id="cu">$</span><input id="ai" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount"></div>
- <div class="chips">${(buy?['25','100','500','Max']:['25%','50%','100%']).map(x=>`<button data-f="${x}">${buy&&x!='Max'?'$'+x:x}</button>`).join('')}</div><div class="sum" id="sm"></div><div class="er" id="er"></div><button class="pri ${side}" id="ok">${buy?'Confirm purchase':'Confirm sale'}</button>`);
+ <div class="chips">${(buy?['1000','10000','100000','Max']:['25%','50%','100%']).map(x=>`<button data-f="${x}">${buy&&x!='Max'?'$'+nf(+x,0):x}</button>`).join('')}</div><div class="sum" id="sm"></div><div class="er" id="er"></div><button class="pri ${side}" id="ok">${buy?'Confirm purchase':'Confirm sale'}</button>`);
  const setM=x=>{m=x;$$('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.m==x));$('#cu').textContent=x=='usd'?'$':'';$('#ai').placeholder=x=='usd'?'0':'0 '+a.t};
  const calc=()=>{const p=cur(id),h=S.hold[id],raw=$('#ai').value.trim(),v=num(raw);let q=0,amt=0,err='';
   if(raw!==''){if(!(v>0))err='Enter an amount greater than zero.';
