@@ -41,7 +41,8 @@ const fd=(t,r)=>new Date(t).toLocaleString('en-US',r=='1D'||r=='1W'?{month:'shor
 const cross={id:'x',afterDatasetsDraw(c){const i=c.act??c.pts.length-1,m=c.getDatasetMeta(0).data[i];if(!m)return;const x=c.ctx;x.save();
  if(c.act!=null){x.strokeStyle='#9aa1ab';x.beginPath();x.moveTo(m.x,c.chartArea.top);x.lineTo(m.x,c.chartArea.bottom);x.stroke()}
  x.fillStyle=c.data.datasets[0].borderColor;x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();x.arc(m.x,m.y,5,0,7);x.fill();x.stroke();x.restore()}};
-function plot(pts,paint){const up=pts.at(-1)[1]>=pts[0][1],col=up?'#0a9d56':'#e03b3b';
+function plot(pts,paint){if(typeof Chart=='undefined'){if(!CH){const w=$('.cw');if(w)w.innerHTML='<div class="empty">The chart library could not load. Check your connection or turn off your ad blocker, then reload.</div>'}CH={pts,paint,destroy(){}};paint();return}
+ const up=pts.at(-1)[1]>=pts[0][1],col=up?'#0a9d56':'#e03b3b';
  if(!CH){const cv=$('#cv'),ch=CH=new Chart(cv,{type:'line',plugins:[cross],data:{labels:[],datasets:[{data:[],borderWidth:2,pointRadius:0,tension:.25,fill:true,
   backgroundColor:c=>{const a=c.chart.chartArea,k=c.chart.data.datasets[0].borderColor;if(!a)return k+'20';const g=c.chart.ctx.createLinearGradient(0,a.top,0,a.bottom);g.addColorStop(0,k+'38');g.addColorStop(1,k+'00');return g}}]},
   options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},layout:{padding:{right:8,top:10}},plugins:{legend:{display:false},tooltip:{enabled:false}},scales:{x:{display:false},y:{display:false,grace:'8%'}},
